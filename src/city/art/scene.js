@@ -80,14 +80,15 @@ function waterfront(push) {
   }
 }
 
-export function district({ lots, selected, preview }) {
-  const plots = new Array(64),
-    active = address(selected)
+export function district({ lots, selected, preview, readOnly }) {
+  const plots = new Array(64)
   for (const lot of Array.isArray(lots) ? lots : []) {
     const k = address(lot)
     if (k >= 0 && lot.building) plots[k] = building(lot.building)
   }
-  if (preview && active >= 0) plots[active] = building(preview)
+  const requested = address(selected)
+  const active = readOnly && !plots[requested] ? -1 : requested
+  if (!readOnly && preview && active >= 0) plots[active] = building(preview)
   const fixed = [],
     addresses = []
   waterfront((obj) => fixed.push(obj))
@@ -101,12 +102,28 @@ export function district({ lots, selected, preview }) {
       b ? 128 : 108,
       b ? Math.max(102, height(b) + 46) : 90,
     )
-    obj.id = id
+    if (b || !readOnly) obj.id = id
     obj.height = b ? height(b) : 0
     fixed.push(obj)
     addresses.push(obj)
   }
   fixed.sort((a, b) => a.v - b.v)
+  if (readOnly) {
+    // A tall foreground structure can hide a building selected from a list.
+    const target = addresses[active]
+    if (target) {
+      for (const obj of fixed) {
+        const depth = obj.v - target.v
+        if (
+          depth > 0 &&
+          Math.abs(obj.u - target.u) < 70 &&
+          (obj.height ?? obj.up) > depth + target.height * 0.45
+        )
+          obj.obscures = true
+      }
+    }
+    return { fixed, addresses, active, near: [] }
+  }
   const centreId = active < 0 ? address(start) : active
   const distance = (n) => (n.u - addresses[centreId].u) ** 2 + 4 * (n.v - addresses[centreId].v) ** 2
   const near = addresses

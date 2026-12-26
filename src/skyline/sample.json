@@ -1,0 +1,125 @@
+{
+  "owner": "monterey-ai-labs",
+  "repos": [
+    {
+      "name": "open-city",
+      "language": "JavaScript",
+      "stars": 0,
+      "sizeKB": 1149,
+      "fork": false,
+      "archived": false
+    },
+    {
+      "name": ".github",
+      "language": "JavaScript",
+      "stars": 0,
+      "sizeKB": 69,
+      "fork": false,
+      "archived": false
+    },
+    {
+      "name": "tiny-golf",
+      "language": "JavaScript",
+      "stars": 0,
+      "sizeKB": 76,
+      "fork": false,
+      "archived": false
+    },
+    {
+      "name": "opentoken-skill",
+      "language": "JavaScript",
+      "stars": 0,
+      "sizeKB": 7,
+      "fork": false,
+      "archived": false
+    },
+    {
+      "name": "first-chair",
+      "language": "JavaScript",
+      "stars": 0,
+      "sizeKB": 50020,
+      "fork": false,
+      "archived": false
+    },
+    {
+      "name": "carry",
+      "language": "JavaScript",
+      "stars": 0,
+      "sizeKB": 221776,
+      "fork": false,
+      "archived": false
+    },
+    {
+      "name": "golden-meadow",
+      "language": "JavaScript",
+      "stars": 0,
+      "sizeKB": 10132,
+      "fork": false,
+      "archived": false
+    },
+    {
+      "name": "new-projects",
+      "language": "JavaScript",
+      "stars": 0,
+      "sizeKB": 9035,
+      "fork": false,
+      "archived": false
+    },
+    {
+      "name": "cube",
+      "language": "Python",
+      "stars": 0,
+      "sizeKB": 17278,
+      "fork": false,
+      "archived": false
+    },
+    {
+      "name": "stride",
+      "language": "JavaScript",
+      "stars": 0,
+      "sizeKB": 4867,
+      "fork": false,
+      "archived": false
+    },
+    {
+      "name": "a3",
+      "language": "JavaScript",
+      "stars": 0,
+      "sizeKB": 4197,
+      "fork": false,
+      "archived": false
+    },
+    {
+      "name": "lung",
+      "language": "JavaScript",
+      "stars": 0,
+      "sizeKB": 30,
+      "fork": false,
+      "archived": false
+    },
+    {
+      "name": "audit",
+      "language": "JavaScript",
+      "stars": 0,
+      "sizeKB": 41,
+      "fork": false,
+      "archived": false
+    },
+    {
+      "name": "detroit",
+      "language": "JavaScript",
+      "stars": 0,
+      "sizeKB": 43,
+      "fork": false,
+      "archived": false
+    },
+    {
+      "name": "qwen",
+      "language": "Python",
+      "stars": 0,
+      "sizeKB": 6118,
+      "fork": false,
+      "archived": false
+    }
+  ]
+}

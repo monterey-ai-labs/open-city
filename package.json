@@ -11,7 +11,7 @@
   "scripts": {
     "start": "node dev.js",
     "test": "node --test test/*.test.js",
-    "test:browser": "node test/city-browser.js"
+    "test:browser": "node test/city-browser.js && node test/skyline-browser.js && node test/skyline-scene.js"
   },
   "dependencies": {
     "@fontsource-variable/geist": "5.3.1",
