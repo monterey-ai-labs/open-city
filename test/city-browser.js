@@ -17,7 +17,7 @@ const visitor = async (width = 1380) => {
   // Keep sharing inside the test context, away from the OS clipboard.
   await page.addInitScript(() => {
     let copy = ''
-    Object.defineProperty(navigator, 'share', { value: undefined })
+    Object.defineProperty(navigator, 'share', { value: undefined, writable: true })
     Object.defineProperty(navigator, 'clipboard', {
       value: {
         writeText: async (s) => {
@@ -75,6 +75,69 @@ const retire = async (p) => {
   await button(p, 'Remove it').click()
   await p.getByText('Your building was removed.').waitFor()
 }
+const copyPreview = async (p, plan) => {
+  await button(p, 'Share preview').press('Enter')
+  await button(p, 'Link copied').waitFor()
+  const link = await p.evaluate(() => navigator.clipboard.readText())
+  assert.equal(link, site + '/city' + designFragment(plan))
+  return link.slice(site.length)
+}
+const tryPreview = async (path, plan) => {
+  const phone = await visitor(320)
+  await phone.setViewportSize({ width: 320, height: 568 })
+  const writes = []
+  phone.on('request', (r) => {
+    if (r.method() !== 'GET' || r.url().includes('design=')) writes.push(r.url())
+  })
+  const saved = () => phone.evaluate(() => localStorage.getItem('opentoken:city:draft'))
+  await enter(phone, path)
+  assert.equal(phone.url(), site + '/city')
+  await phone.getByText('Your copy stays off the map until you publish.').waitFor()
+  assert.equal(await saved(), null)
+  await phone.reload()
+  await button(phone, 'Code').tap()
+  assert.deepEqual(JSON.parse(await phone.locator('#blueprint').inputValue()), plan)
+  await button(phone, 'Design').tap()
+  await phone.evaluate(() => {
+    navigator.share = async () => {
+      throw new DOMException('Dismissed', 'AbortError')
+    }
+  })
+  await button(phone, 'Share preview').tap()
+  assert.equal(await phone.evaluate(() => navigator.clipboard.readText()), '')
+  assert.equal(await saved(), null)
+  await button(phone, 'One less floor').tap()
+  await phone.evaluate(() => {
+    navigator.share = async (message) => (window.shared = message)
+  })
+  await button(phone, 'Share preview').tap()
+  const changed = { ...plan, floors: plan.floors - 1 }
+  assert.equal(await phone.evaluate(() => window.shared.url), site + '/city' + designFragment(changed))
+  const before = await saved()
+  assert.deepEqual(JSON.parse(before).building, changed)
+  // Opening someone else's preview must leave the saved design alone.
+  await enter(phone, path)
+  await phone.waitForFunction(
+    (floors) => document.querySelector('.counter output')?.value === String(floors),
+    plan.floors,
+  )
+  assert.equal(await saved(), before)
+  await phone.evaluate(() => {
+    navigator.share = undefined
+    navigator.clipboard.writeText = async () => {
+      throw new DOMException('Denied', 'NotAllowedError')
+    }
+  })
+  await button(phone, 'Share preview').tap()
+  const manual = phone.getByLabel('Copy preview link')
+  assert.equal(await manual.inputValue(), site + path)
+  await checkPanel(phone)
+  await button(phone, 'One less floor').tap()
+  await manual.waitFor({ state: 'detached' })
+  assert.equal(await phone.evaluate(() => localStorage.getItem('opentoken:city:home')), null)
+  assert.deepEqual(writes, [])
+  await phone.close()
+}
 try {
   const author = await visitor()
   const fetched = []
@@ -103,6 +166,7 @@ try {
   assert.deepEqual(JSON.parse(await code.inputValue()), plan)
   await code.fill('{"raw":"bad"}')
   assert.equal(await button(author, 'Publish my building').isDisabled(), true)
+  assert.equal(await button(author, 'Share preview').isDisabled(), true)
   await code.fill(JSON.stringify(plan))
   await button(author, 'Codex or Claude').click()
   await author.locator('#describe').fill('Build a small home for a gardener.')
@@ -113,6 +177,7 @@ try {
   assert.ok(request.includes(designFragment(plan)))
   assert.ok(!request.includes('key='))
   await author.locator('#imported').fill(JSON.stringify(plan))
+  await tryPreview(await copyPreview(author, plan), plan)
   await publish(author)
   const id = address(author)
   assert.ok(id > 0)
@@ -147,6 +212,7 @@ try {
   await button(friend, 'Remix this design').click()
   await button(friend, 'Code').click()
   assert.deepEqual(JSON.parse(await friend.locator('#blueprint').inputValue()), plan)
+  await copyPreview(friend, plan)
   await friend.locator('#blueprint').fill(JSON.stringify({ ...plan, feature: 'clock' }))
   await publish(friend)
   const house = address(friend)
@@ -185,6 +251,8 @@ try {
   await author.reload()
   await button(author, 'Edit your building').click()
   await button(author, 'Park').click()
+  await button(author, 'Code').click()
+  await copyPreview(author, JSON.parse(await code.inputValue()))
   await button(author, 'Save changes').click()
   await button(author, 'Edit your building').waitFor()
   assert.equal(address(author), id)
@@ -205,6 +273,7 @@ try {
   const archived = await author.request.get(site + '/city/card/' + id + '.png')
   assert.equal(archived.status(), 404)
   assert.deepEqual(errors, [])
+  console.log('✓ Keyboard and phone preview links, refresh, cancellation and manual copy passed.')
   console.log(
     '✓ A desktop author published, a phone neighbor remixed the same building next door, and a third visitor imported a private design.',
   )

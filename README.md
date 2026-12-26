@@ -6,6 +6,8 @@
 
 Open **City map** to find a district with space, visit recent buildings or return home. The map only shows published designs. You can browse without losing a draft. [See the map with three buildings from a local test](local-map.png).
 
+Use **Share preview** to let someone [try a design](https://opentoken2.vercel.app/city#design=tower.4.dome.clock.fce4bb.226e78.e35a28) before you publish. The link contains the design settings. Whoever opens it can change their copy. Only **Publish my building** puts it on the map. [See a phone preview from a local test](design-preview.png).
+
 ## Run a private city
 
 Use Node.js 22 or newer. From this directory run

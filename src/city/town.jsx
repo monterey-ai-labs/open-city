@@ -29,6 +29,7 @@ import {
   districtOf,
   spotAt,
   addressAt,
+  designFragment,
   designFrom,
   emptySpace,
   capacity,
@@ -180,6 +181,59 @@ function View({ street, focus, preview, select, go, busy, openMap, browsing }) {
   )
 }
 
+function Share({ url, title, text, count, preview = false, disabled, children }) {
+  const [result, set] = useState('')
+  const field = useRef()
+  const copied = result === 'copied'
+  useLayoutEffect(() => {
+    if (result === 'manual') field.current?.focus()
+    if (!copied) return
+    const timer = setTimeout(() => set(''), 2500)
+    return () => clearTimeout(timer)
+  }, [result])
+  async function share() {
+    if (navigator.share) {
+      try {
+        await navigator.share({ url, title, text })
+        count('share')
+        return
+      } catch (error) {
+        if (error.name === 'AbortError' || error.name === 'InvalidStateError') return
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url)
+      count('share')
+      set('copied')
+    } catch {
+      set('manual')
+    }
+  }
+  return (
+    <>
+      <button
+        class={preview ? 'secondary' : 'primary'}
+        disabled={disabled || !url}
+        onClick={share}
+        aria-live="polite"
+      >
+        {copied ? <Check /> : <Share2 />}
+        {copied ? (preview ? 'Link copied' : 'Address copied') : children}
+      </button>
+      {result === 'manual' && !disabled && (
+        <input
+          class="copyText"
+          aria-label={preview ? 'Copy preview link' : 'Share link'}
+          value={url}
+          readOnly
+          onFocus={(e) => e.currentTarget.select()}
+          ref={field}
+        />
+      )}
+    </>
+  )
+}
+
 function Invitation({
   plot,
   mine,
@@ -200,31 +254,10 @@ function Invitation({
   const url = linkForAddress(plot.address)
   const card = location.origin + '/city/card/' + plot.address + '.png?v=' + plot.revision
   const invite = '[![Visit building ' + plot.address + ' in Open City](' + card + ')](' + url + ')'
-  const [copied, setCopied] = useState(false)
-  const [manual, reveal] = useState(false)
   const [show, set] = useState(false)
   const isLive = !!plot.building
   const full = !space
   const text = full ? 'Visit my district in Open City.' : 'Come build next door in Open City.'
-  async function share() {
-    if (navigator.share) {
-      try {
-        await navigator.share({ url, title: 'Open City · ' + plotName(plot.address), text })
-        count('share')
-        return
-      } catch (error) {
-        if (error.name === 'AbortError') return
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(url)
-      count('share')
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2500)
-    } catch {
-      reveal(true)
-    }
-  }
   function next(copy = false) {
     if (full) return go(latest)
     design(space, copy ? plot.building : plans.house, plot.address)
@@ -261,20 +294,9 @@ function Invitation({
       </p>
       {mine ? (
         <>
-          <button class="primary" onClick={share}>
-            {copied ? <Check /> : <Share2 />}
-            {copied ? 'Address copied' : full ? 'Share your district' : 'Invite a neighbor'}
-          </button>
-          {manual && (
-            <input
-              class="copyText"
-              aria-label="Share link"
-              value={url}
-              readOnly
-              onFocus={(e) => e.currentTarget.select()}
-              ref={(n) => n?.focus()}
-            />
-          )}
+          <Share url={url} title={'Open City · ' + plotName(plot.address)} text={text} count={count}>
+            {full ? 'Share your district' : 'Invite a neighbor'}
+          </Share>
           <button class="secondary" onClick={edit}>
             Edit your building
           </button>
@@ -384,6 +406,10 @@ function About({ close }) {
           Claude plan. Nothing costs tokens here unless you choose to send a request in your app.
         </p>
         <p>
+          Share preview creates a link with just the seven design settings. Anyone with the link can edit
+          and publish their own copy.
+        </p>
+        <p>
           When you publish, anyone can visit, view your building’s settings and remix them. There are no
           public names. A private key stored in this browser lets you edit or remove your building. Clearing
           site data loses that access.
@@ -450,10 +476,6 @@ function Town({ apps, count }) {
     }
     setDraft(d)
     setSelected(address)
-    if (d.changed) {
-      saveDraft(d)
-      say('Your design is ready to review.')
-    }
   }
   function choose(tab) {
     issue(false)
@@ -464,6 +486,7 @@ function Town({ apps, count }) {
     if (fields.every((field) => draft.building[field] === building[field])) return
     const updated = { ...draft, building, method: method || draft.method, changed: true }
     setDraft(updated)
+    if (history.state?.preview) history.replaceState(null, '')
     saveDraft(updated)
     say('')
     warn('')
@@ -490,7 +513,7 @@ function Town({ apps, count }) {
       const next = { ...draft, address }
       setDraft(next)
       setSelected(address)
-      if (next.changed) saveDraft(next)
+      if (next.changed && !history.state?.preview) saveDraft(next)
       warn('')
       say('')
     } else design(address, plans.house, target?.building ? selected : null)
@@ -567,14 +590,16 @@ function Town({ apps, count }) {
   function landing() {
     browse(false)
     const who = owner()
-    const imported = designFrom(location.hash)
+    const fragment = location.hash || history.state?.preview
+    const imported = typeof fragment === 'string' && designFrom(fragment)
     const addr = route(location.pathname)
     const n = Number(new URLSearchParams(location.search).get('district'))
     const remembered = savedDraft()
     let which = addr ? districtOf(addr) : n > 0 && n < 100001 && Number.isInteger(n) ? n : 0
     const aim = imported && who?.address ? who.address : addr || (!which && who?.address) || null
-    if (!which && remembered && !aim) which = districtOf(remembered.address)
-    if (imported) history.replaceState(null, '', publicPath(aim))
+    if (!imported && !which && remembered && !aim) which = districtOf(remembered.address)
+    // Refresh can restore a preview without overwriting a saved draft on arrival.
+    if (imported) history.replaceState({ preview: designFragment(imported) }, '', publicPath(aim))
     load({
       district: aim ? districtOf(aim) : which,
       addr: aim,
@@ -718,6 +743,9 @@ function Town({ apps, count }) {
   const openPlots = street && Array.from({ length: 64 }, (_, i) => 64 * (district - 1) + 1 + i)
   const pick = (address) => select(spotAt(address))
   const entry = !!draft && !draft.revision
+  const imported = draft?.method === 'import'
+  // Only send validated settings. A lot, neighbor or editing key never goes in this link.
+  const preview = draft && designFragment(draft.building)
   return (
     <>
       <header class="top">
@@ -772,13 +800,17 @@ function Town({ apps, count }) {
                         </option>
                       ))}
                     </select>
-                    {entry && <span class="preview">Preview</span>}
+                    <span class="preview">Preview</span>
                   </div>
-                  <h1>{entry ? 'Build your place.' : 'Edit your building.'}</h1>
+                  <h1>
+                    {!entry ? 'Edit your building.' : imported ? 'Make it your own.' : 'Build your place.'}
+                  </h1>
                   <p class="lede">
-                    {entry
-                      ? 'We’re building one open-source city together. Add a building and invite a neighbor.'
-                      : 'Your neighbors will see the changes at the same address.'}
+                    {!entry
+                      ? 'Save changes to replace your building at this address.'
+                      : imported
+                        ? 'Your copy stays off the map until you publish.'
+                        : 'We’re building one open-source city together. Add a building and invite a neighbor.'}
                   </p>
                   <Editor
                     key={draft.revision + '-' + draft.neighbor}
@@ -817,12 +849,29 @@ function Town({ apps, count }) {
                 <div role="status" class={error ? 'error' : 'status'}>
                   {error || message || (offline ? 'Reconnecting…' : '')}
                 </div>
-                <div class="row">
+                <div class={entry ? 'actions' : 'actions editing'}>
                   {!entry && (
-                    <button class="cancel" onClick={() => visit(selected, true)} disabled={busy}>
-                      Cancel
+                    <button
+                      class="cancel"
+                      aria-label="Cancel"
+                      title="Cancel"
+                      onClick={() => visit(selected, true)}
+                      disabled={busy}
+                    >
+                      <X />
                     </button>
                   )}
+                  <Share
+                    key={preview}
+                    preview
+                    url={preview && location.origin + '/city' + preview}
+                    title="Open City · Design preview"
+                    text="Try my design in Open City and make it your own."
+                    disabled={busy || !!problem}
+                    count={count}
+                  >
+                    Share preview
+                  </Share>
                   <button
                     class="primary"
                     onClick={() => submit()}
@@ -835,9 +884,11 @@ function Town({ apps, count }) {
                 <small>
                   {!draft.changed
                     ? tab === 'app'
-                      ? 'Bring your design back here to publish.'
-                      : 'Change a detail to make this place your own.'
-                    : 'Public on the map. Edit or remove it in this browser.'}
+                      ? 'Bring your design back here to review.'
+                      : 'Share a copy or change a detail to make it yours.'
+                    : entry
+                      ? 'Share a copy or publish for everyone on the map.'
+                      : 'Share a copy or save changes to your building.'}
                 </small>
               </footer>
             )}
