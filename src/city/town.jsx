@@ -12,6 +12,7 @@ import {
   House,
   Info,
   LoaderCircle,
+  Map,
   MapPin,
   MapPinned,
   Minus,
@@ -24,7 +25,16 @@ import {
   X,
 } from 'lucide-preact'
 import { createCity } from './art/index.js'
-import { districtOf, spotAt, addressAt, designFrom, emptySpace, capacity, publicPath } from './blueprint.js'
+import {
+  districtOf,
+  spotAt,
+  addressAt,
+  designFrom,
+  emptySpace,
+  capacity,
+  publicPath,
+  fields,
+} from './blueprint.js'
 import {
   newOwner,
   keep,
@@ -40,6 +50,7 @@ import {
   changeLot,
   planText,
 } from './model.js'
+import { Overview } from './overview.jsx'
 import { Editor, Copy } from './editor.jsx'
 import './town.css'
 
@@ -48,7 +59,7 @@ const clock = { day: Sun, sunset: Sunset, night: Moon }
 const outside = { target: '_blank', rel: 'noopener noreferrer' }
 const districtUrl = (n) => '/city?district=' + n
 
-function View({ street, focus, preview, select, go, busy }) {
+function View({ street, focus, preview, select, go, busy, openMap, browsing }) {
   const [time, setTime] = useState('day')
   const scene = useRef()
   const canvas = useRef()
@@ -56,6 +67,9 @@ function View({ street, focus, preview, select, go, busy }) {
   selectCallback.current = select
   const { district, latest, plots } = street
   const highlight = focus ? spotAt(focus) : null
+  useEffect(() => {
+    scene.current?.update({ paused: browsing })
+  }, [browsing])
   const homes = plots.filter((p) => p.building)
   const lots = homes.map((p) => ({ ...spotAt(p.address), building: p.building }))
   useLayoutEffect(() => {
@@ -104,10 +118,20 @@ function View({ street, focus, preview, select, go, busy }) {
             <ChevronLeft />
           </button>
         )}
-        <div>
-          <strong>{neighborhoodName(district)}</strong>
-          <small>{capacity - plots.length} open lots</small>
-        </div>
+        <button
+          class="city-trigger"
+          disabled={busy}
+          onClick={openMap}
+          aria-label="City map"
+          title="Explore the city map"
+          aria-haspopup="dialog"
+        >
+          <Map />
+          <span>
+            <strong>{neighborhoodName(district)}</strong>
+            <small>{capacity - plots.length} open · City map</small>
+          </span>
+        </button>
         {latest > 1 && (
           <button
             title="Next district"
@@ -389,6 +413,7 @@ function Town({ apps, count }) {
   const [problem, issue] = useState(false)
   const [tab, setTab] = useState('design')
   const [info, more] = useState(false)
+  const [browsing, browse] = useState(false)
   const [success, celebrate] = useState(false)
   const [retire, setRetire] = useState(false)
   const [offline, disconnect] = useState(false)
@@ -436,6 +461,7 @@ function Town({ apps, count }) {
     warn('')
   }
   function change(building, method) {
+    if (fields.every((field) => draft.building[field] === building[field])) return
     const updated = { ...draft, building, method: method || draft.method, changed: true }
     setDraft(updated)
     saveDraft(updated)
@@ -478,7 +504,6 @@ function Town({ apps, count }) {
       const spot = isOwn || (!plot && addr) ? addr : vacant
       if (spot && (!who?.address || isOwn)) {
         design(spot, imported, plot?.building && !isOwn ? addr : null, isOwn ? plot.revision : 0, 'import')
-        count('remix')
         return
       }
     }
@@ -513,6 +538,7 @@ function Town({ apps, count }) {
     imported = null,
     remembered = null,
     explicit = false,
+    fresh = false,
     who = owner(),
   } = {}) {
     request.current?.abort()
@@ -523,8 +549,8 @@ function Town({ apps, count }) {
     const n = which || (addr ? districtOf(addr) : 0)
     identify(who)
     try {
-      let s = await fetchStreet(n, false, ctrl.signal)
-      if (addr && (!s.plots.some((p) => p.address === addr) || who?.address === addr))
+      let s = await fetchStreet(n, fresh, ctrl.signal)
+      if (!fresh && addr && (!s.plots.some((p) => p.address === addr) || who?.address === addr))
         s = await fetchStreet(n, true, ctrl.signal)
       if (ctrl.signal.aborted) return
       disconnect(false)
@@ -539,6 +565,7 @@ function Town({ apps, count }) {
     }
   }
   function landing() {
+    browse(false)
     const who = owner()
     const imported = designFrom(location.hash)
     const addr = route(location.pathname)
@@ -561,6 +588,14 @@ function Town({ apps, count }) {
     history.pushState(null, '', districtUrl(n))
     load({ district: n, explicit: true })
   }
+  function visitFromMap(number, address) {
+    browse(false)
+    if (!address && number === district) return
+    const url = address ? publicPath(address) : districtUrl(number)
+    if (url !== location.pathname + location.search) history.pushState(null, '', url)
+    // A portrait may show a newer revision than the cached street.
+    load({ district: number, addr: address, explicit: true, fresh: true })
+  }
   function goHome() {
     const addr = owner()?.address
     history.pushState(null, '', publicPath(addr))
@@ -574,30 +609,31 @@ function Town({ apps, count }) {
       request.current?.abort()
     }
   }, [])
-  current.current = { street, busy, draft }
+  current.current = { street, busy }
   useEffect(() => {
-    if (!district) return
-    let gone = false
+    if (!district || browsing) return
+    const controller = new AbortController()
+    const { signal } = controller
     const update = async () => {
-      if (gone || document.hidden || current.current.busy || !navigator.onLine) return
+      if (signal.aborted || document.hidden || current.current.busy || !navigator.onLine) return
       const before = current.current.street
       try {
-        const s = await fetchStreet(district)
-        if (gone || current.current.busy || current.current.street !== before) return
+        const s = await fetchStreet(district, false, signal)
+        if (signal.aborted || current.current.busy || current.current.street !== before) return
         if (JSON.stringify(s) !== JSON.stringify(before)) setStreet(s)
         disconnect(false)
       } catch {
-        if (!gone) disconnect(true)
+        if (!signal.aborted) disconnect(true)
       }
     }
     const interval = setInterval(update, 27000 + Math.random() * 5000)
     document.addEventListener('visibilitychange', update)
     return () => {
-      gone = true
+      controller.abort()
       clearInterval(interval)
       document.removeEventListener('visibilitychange', update)
     }
-  }, [district])
+  }, [district, browsing])
   async function submit(remove = false) {
     if (busy || (!remove && (!draft || problem))) return
     warn('')
@@ -709,7 +745,11 @@ function Town({ apps, count }) {
       </header>
       {street ? (
         <main>
-          <View {...{ street, focus, select, go, busy }} preview={draft?.building || null} />
+          <View
+            {...{ street, focus, select, go, busy, browsing }}
+            openMap={() => browse(true)}
+            preview={draft?.building || null}
+          />
           <aside aria-label="Building details" class={draft ? 'designing' : 'visiting'}>
             <div ref={panel} class="contents">
               {draft ? (
@@ -819,6 +859,15 @@ function Town({ apps, count }) {
             </>
           )}
         </div>
+      )}
+      {browsing && (
+        <Overview
+          current={district}
+          home={person?.address}
+          fresh={success}
+          visit={visitFromMap}
+          close={() => browse(false)}
+        />
       )}
       {info && <About close={() => more(false)} />}
     </>

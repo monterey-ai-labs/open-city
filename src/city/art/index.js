@@ -216,7 +216,8 @@ export function createCity(canvas, options = {}) {
   const min = () => Math.min(view.w / 2140, view.h / 1310)
   const normal = () => clamp(Math.min(view.w / 1470, view.h / 915), clamp(view.h / 810, 0.34, 0.46), 1.08)
   const play = () => {
-    if (!frame && !dead && shown && !doc.hidden && view.w && view.h) frame = requestAnimationFrame(tick)
+    if (!frame && !dead && !state.paused && shown && !doc.hidden && view.w && view.h)
+      frame = requestAnimationFrame(tick)
   }
   function invalidate() {
     dirty = true
@@ -224,7 +225,7 @@ export function createCity(canvas, options = {}) {
   }
   function tick(now) {
     frame = 0
-    if (dead || !shown || doc.hidden || !view.w || !view.h) return
+    if (dead || state.paused || !shown || doc.hidden || !view.w || !view.h) return
     const dt = Math.min(now - last, 100)
     if (dirty || (!media.matches && dt >= 32)) {
       if (!media.matches) seconds += dt / 1000

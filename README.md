@@ -4,6 +4,8 @@
 
 [![The editor previewing a three-story shop by the railway in Open City](map.png)](https://opentoken2.vercel.app/city)
 
+Open **City map** to find a district with space, visit recent buildings or return home. The map only shows published designs. You can browse without losing a draft. [See the map with three buildings from a local test](local-map.png).
+
 ## Run a private city
 
 Use Node.js 22 or newer. From this directory run

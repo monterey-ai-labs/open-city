@@ -2,6 +2,7 @@ import {
   validAddress,
   blueprint,
   districtOf,
+  designFragment,
   methods,
   capacity,
   maxDistrict,
@@ -18,6 +19,46 @@ export function cityQuery(query) {
   if (text === null) return 0
   return /^[1-9]\d{0,5}$/.test(text) && isDistrict(+text) ? +text : null
 }
+// The map reads one page of miniature districts. A retired lot stays closed,
+// but contributes neither a building nor a recent change.
+export const pageSize = 6
+export const pageOf = (district) => Math.ceil(district / pageSize)
+export const firstOnPage = (page) => (page - 1) * pageSize + 1
+export function overviewQuery(query) {
+  const text = query.get('overview')
+  return !query.has('district') && /^[1-9]\d{0,4}$/.test(text) && +text <= pageOf(maxDistrict)
+    ? +text
+    : null
+}
+export function cityOverview(page, { latest, buildings, added, recent }, rows) {
+  const first = firstOnPage(page)
+  if (first > latest) return failure(404, 'These districts have not opened yet.')
+  const districts = Array.from({ length: Math.min(pageSize, latest - first + 1) }, (_, i) => ({
+    district: first + i,
+    open: capacity,
+    homes: [],
+    changed: 0,
+  }))
+  for (const { address, building, changed } of rows) {
+    const block = districts[districtOf(address) - first]
+    if (!block) continue
+    block.open--
+    const design = designFragment(building)
+    if (design) {
+      block.homes.push([address, design])
+      if (changed) block.changed++
+    }
+  }
+  const changes = recent
+    .map(({ address, building, revision }) => ({
+      address,
+      design: designFragment(building),
+      edited: revision > 1,
+    }))
+    .filter((item) => item.design)
+  return { code: 200, body: { latest, buildings, added, changes, districts } }
+}
+
 export function published(address, building, revision) {
   return { address, building: blueprint(building), revision }
 }
