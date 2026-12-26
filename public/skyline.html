@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>Turn your GitHub repos into a city · OpenToken</title>
+    <meta
+      name="description"
+      content="Explore a GitHub profile as an interactive city. Each building is a public repository. Pick one to find an open issue, or share your own skyline."
+    />
+    <link rel="canonical" href="https://opentoken2.vercel.app/skyline" />
+    <meta property="og:url" content="https://opentoken2.vercel.app/skyline" />
+    <meta property="og:title" content="What would your GitHub city look like?" />
+    <meta
+      property="og:description"
+      content="One building per public repository. Explore the streets, pick a project and see where you can help."
+    />
+    <meta property="og:site_name" content="OpenToken" />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://opentoken2.vercel.app/skyline.png" />
+    <meta property="og:image:alt" content="OpenToken’s public GitHub projects as a waterfront city" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/assets/opentoken-favicon.svg?v=2" />
+    <link rel="preload" href="/geist.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/skyline.css" />
+    <script type="module" src="/skyline.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="https://opentoken2.vercel.app/" class="logo"
+        ><img width="24" height="24" alt="" src="/assets/opentoken-favicon.svg?v=2" />opentoken</a
+      >
+      <nav>
+        <a href="/city">Build in Open City</a><a href="https://opentoken2.vercel.app/start">Contribute →</a>
+      </nav>
+    </header>
+    <main id="skyline">
+      <noscript>
+        <h1>Turn your GitHub repos into a city</h1>
+        <p>
+          Enable JavaScript to explore the map, or
+          <a href="https://github.com/monterey-ai-labs">see our projects on GitHub</a>.
+        </p>
+      </noscript>
+    </main>
+    <footer>
+      <a href="https://opentoken2.vercel.app/projects">All projects</a>
+      <a href="https://github.com/monterey-ai-labs/open-city" rel="noreferrer">Source ↗</a>
+      <a href="https://opentoken2.vercel.app/privacy">Privacy</a>
+    </footer>
+  </body>
+</html>

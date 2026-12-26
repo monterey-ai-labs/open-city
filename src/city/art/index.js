@@ -20,15 +20,18 @@ function hit(scene, v, point) {
   for (const a of scene.near) if (marked(scene, a, v) && distance(point, projected(a, v)) <= 14) return a.id
   const u = (point.x - v.w / 2) / v.scale + v.x
   const t = (point.y - v.h / 2) / v.scale + v.y
+  let fallback = -1
   for (let i = scene.fixed.length - 1; i >= 0; i--) {
     const a = scene.fixed[i]
     if (a.id === undefined) continue
     const dx = Math.abs(u - a.u),
       dy = t - a.v
-    if (dx + 2 * Math.abs(dy) <= 100 || (a.height && dx < 68 && dy < 0 && dy > -a.height - 15 + 0.4 * dx))
-      return a.id
+    if (dx + 2 * Math.abs(dy) <= 100 || (a.height && dx < 68 && dy < 0 && dy > -a.height - 15 + 0.4 * dx)) {
+      if (!a.obscures) return a.id
+      if (fallback < 0) fallback = a.id
+    }
   }
-  return -1
+  return fallback
 }
 
 function outlines(ctx, scene, view, hover) {
@@ -173,7 +176,9 @@ function artwork(canvas) {
     entry.frame = frame
     images.set(key, entry)
     const { image } = entry
+    if (obj.obscures) ctx.globalAlpha = 0.18
     ctx.drawImage(image, obj.u - w, obj.v - up, image.width / entry.quality, image.height / entry.quality)
+    if (obj.obscures) ctx.globalAlpha = 1
     while (pixels > budget && images.size > 1) {
       const [k, old] = images.entries().next().value
       if (old.frame === frame) break
@@ -213,7 +218,8 @@ export function createCity(canvas, options = {}) {
   }
   canvas.style.cursor = 'grab'
   canvas.style.touchAction = 'none'
-  const min = () => Math.min(view.w / 2140, view.h / 1310)
+  const min = () =>
+    state.readOnly ? Math.min(view.w / 2560, view.h / 1680) : Math.min(view.w / 2140, view.h / 1310)
   const normal = () => clamp(Math.min(view.w / 1470, view.h / 915), clamp(view.h / 810, 0.34, 0.46), 1.08)
   const play = () => {
     if (!frame && !dead && !state.paused && shown && !doc.hidden && view.w && view.h)
@@ -249,9 +255,12 @@ export function createCity(canvas, options = {}) {
   function fit() {
     anchor = null
     overview = true
-    view.scale = min()
-    view.x = 12
-    view.y = 422
+    if (state.frame && view.w && view.h) Object.assign(view, state.frame(scene, view))
+    else {
+      view.scale = min()
+      view.x = 12
+      view.y = 422
+    }
     invalidate()
   }
   function focus(point) {
@@ -380,6 +389,7 @@ export function createCity(canvas, options = {}) {
     update(changes) {
       if (dead) return
       Object.assign(state, changes)
+      if (state.readOnly && 'lots' in changes) hover(-1)
       if ('lots' in changes || 'preview' in changes || 'selected' in changes) scene = district(state)
       if (changes.focus) focus(changes.focus)
       else if (anchor && 'preview' in changes) focus(anchor)
