@@ -1,5 +1,7 @@
 import {
   cityQuery,
+  cityOverview,
+  overviewQuery,
   conflict,
   failure,
   nextDistrict,
@@ -21,9 +23,10 @@ export async function cityResponse(req, res, origin, store) {
   try {
     if (req.method === 'GET' || req.method === 'HEAD') {
       const query = new URL(req.url, origin).searchParams
-      const district = cityQuery(query)
-      if (district === null) return send(failure(400, 'Choose a district number.'))
-      const response = await store.street(district)
+      const map = query.has('overview')
+      const number = map ? overviewQuery(query) : cityQuery(query)
+      if (number === null) return send(failure(400, 'Choose a district number.'))
+      const response = map ? await store.overview(number, query.has('fresh')) : await store.street(number)
       // Writes always return the exact published house. A neighbourhood can
       // take a few seconds to catch up while a link is being passed around.
       if (response.code === 200 && !query.has('fresh')) {
@@ -57,14 +60,29 @@ export async function cityResponse(req, res, origin, store) {
 }
 
 // No credentials or connection to the public database during local development.
-export function localStore() {
+export function localStore(now = Date.now) {
   const lots = new Map()
+  const times = new Map()
   const owners = new Map()
   function latest() {
     const last = Math.max(0, ...lots.keys())
     return nextDistrict(last, [...lots.keys()].filter((a) => districtOf(a) === districtOf(last)).length)
   }
   return {
+    overview(page) {
+      const since = now() - 86400000
+      const standing = [...lots.values()].filter((p) => p.building)
+      const recent = standing
+        .sort(
+          (a, b) => times.get(b.address).updated - times.get(a.address).updated || b.address - a.address,
+        )
+        .slice(0, 3)
+      const added = standing.filter((p) => times.get(p.address).made > since).length
+      const rows = [...lots.values()]
+        .sort((a, b) => a.address - b.address)
+        .map((p) => ({ ...p, changed: times.get(p.address).updated > since }))
+      return cityOverview(page, { latest: latest(), buildings: standing.length, added, recent }, rows)
+    },
     street(number) {
       const district = number || latest()
       if (district > latest()) return failure(404, 'This district is not open yet.')
@@ -82,6 +100,8 @@ export function localStore() {
       if (op === 'remove') owners.delete(key)
       else owners.set(key, address)
       const body = published(address, building, revision + 1)
+      const updated = now()
+      times.set(address, { made: times.get(address)?.made ?? updated, updated })
       lots.set(address, body)
       return { code: revision ? 200 : 201, body }
     },

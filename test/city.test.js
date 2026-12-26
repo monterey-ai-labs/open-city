@@ -111,3 +111,67 @@ test('A building can be edited only by its author and a retired lot stays closed
   assert.equal(store.changeLot(requestOf({ ...first, address: 13 })).code, 201)
   assert.doesNotMatch(JSON.stringify(store.street()), /keeper|AAAA|key|method|neighbor/)
 })
+test('The city map pages only published designs and distinguishes new buildings from edits', () => {
+  let now = 0
+  const store = localStore(() => now)
+  assert.deepEqual(store.overview(1).body, {
+    latest: 1,
+    buildings: 0,
+    added: 0,
+    changes: [],
+    districts: [{ district: 1, open: 64, changed: 0, homes: [] }],
+  })
+  const put = (address) => ({
+    op: 'put',
+    address,
+    key: String(address).padStart(43, 'A'),
+    building: firstPlan,
+    revision: 0,
+    method: 'json',
+  })
+  for (let d = 0; d < 6; d++) {
+    for (let i = 1; i <= 44; i++) {
+      now++
+      assert.equal(store.changeLot(requestOf(put(64 * d + i))).code, 201)
+    }
+  }
+  const page = store.overview(1).body
+  assert.equal(page.latest, 7)
+  assert.equal(page.districts.length, 6)
+  assert.equal(page.added, 264)
+  assert.equal(page.districts[5].changed, 44)
+  assert.equal(page.districts[5].open, 20)
+  assert.equal(page.districts[5].homes.at(-1)[0], 364)
+  assert.deepEqual(
+    page.changes.map((b) => b.address),
+    [364, 363, 362],
+  )
+  assert.equal(store.overview(2).body.districts[0].homes.length, 0)
+  assert.equal(store.overview(3).code, 404)
+
+  now += 86400000
+  const plan = { ...firstPlan, floors: 5 }
+  store.changeLot(requestOf({ ...put(1), revision: 1, building: plan }))
+  now++
+  store.changeLot(requestOf(put(401)))
+  store.changeLot(requestOf({ op: 'remove', key: put(2).key, address: 2, revision: 1 }))
+  const after = store.overview(1).body
+  assert.equal(after.buildings, 264)
+  assert.equal(after.added, 1)
+  assert.equal(after.districts[0].open, 20)
+  assert.equal(after.districts[0].changed, 1)
+  assert.equal(after.districts[1].changed, 0)
+  assert.deepEqual(after.districts[0].homes[0], [1, designFragment(plan)])
+  assert.equal(
+    after.districts[0].homes.some(([address]) => address === 2),
+    false,
+  )
+  assert.deepEqual(after.changes.slice(0, 2), [
+    { address: 401, design: designFragment(firstPlan), edited: false },
+    { address: 1, design: designFragment(plan), edited: true },
+  ])
+  assert.deepEqual(store.overview(2).body.districts, [
+    { district: 7, open: 63, changed: 1, homes: [[401, designFragment(firstPlan)]] },
+  ])
+  assert.doesNotMatch(JSON.stringify(after), /keeper|key|method|neighbor|revision|updated|made/)
+})

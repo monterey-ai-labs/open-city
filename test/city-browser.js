@@ -5,9 +5,7 @@ import assert from 'node:assert/strict'
 
 const site = process.env.SITE || 'http://127.0.0.1:4178'
 assert.match(site, /^http:\/\/127\.0\.0\.1:\d+$/)
-const browser = await chromium.launch(
-  process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chrome' },
-)
+const browser = await chromium.launch(process.env.CHROMIUM_PATH ? {executablePath:process.env.CHROMIUM_PATH} : {channel:'chrome'})
 const errors = []
 const visitor = async (width = 1380) => {
   const phone = width < 500
@@ -53,6 +51,20 @@ const enter = async (page, path = '/city') => {
   await page.locator('canvas').waitFor()
   await checkPanel(page)
 }
+const cityMap = async (p, count) => {
+  const trigger = button(p, 'City map')
+  if (await p.evaluate(() => navigator.maxTouchPoints > 0)) await trigger.tap()
+  else await trigger.click()
+  const map = p.getByRole('dialog', { name: 'City map' })
+  await map.locator('.city-block').first().waitFor()
+  assert.equal(await map.locator('.city-change').count(), Math.min(count, 3))
+  assert.equal(
+    await map.locator('.city-totals strong').textContent(),
+    count + (count === 1 ? ' building' : ' buildings'),
+  )
+  assert(await map.evaluate((el) => el.scrollWidth <= el.clientWidth))
+  return map
+}
 const publish = async (p) => {
   await button(p, 'Publish my building').click()
   await button(p, 'Edit your building').waitFor()
@@ -65,6 +77,10 @@ const retire = async (p) => {
 }
 try {
   const author = await visitor()
+  const fetched = []
+  author.on('request', (r) => {
+    if (r.url().includes('/api/city?overview=')) fetched.push(r)
+  })
   await enter(author)
   assert.equal(await button(author, 'Publish my building').isDisabled(), true)
   await button(author, 'Tower').click()
@@ -76,6 +92,15 @@ try {
   const plan = JSON.parse(await code.inputValue())
   assert.equal(plan.floors, 5)
   assert.equal(plan.type, 'tower')
+  assert.equal(fetched.length, 0)
+  const empty = await cityMap(author, 0)
+  assert.match(await empty.locator('.city-caption').textContent(), /64 open/)
+  assert.equal(fetched.length, 1)
+  assert.equal(fetched[0].url(), site + '/api/city?overview=1')
+  assert.equal(fetched[0].headers().referer, undefined)
+  await author.keyboard.press('Escape')
+  await empty.waitFor({ state: 'hidden' })
+  assert.deepEqual(JSON.parse(await code.inputValue()), plan)
   await code.fill('{"raw":"bad"}')
   assert.equal(await button(author, 'Publish my building').isDisabled(), true)
   await code.fill(JSON.stringify(plan))
@@ -92,6 +117,11 @@ try {
   const id = address(author)
   assert.ok(id > 0)
   const key = await author.evaluate(() => JSON.parse(localStorage.getItem('opentoken:city:home')).key)
+  const own = await cityMap(author, 1)
+  assert.equal(await own.locator('.city-flag').innerText(), 'Your building')
+  assert.equal(await own.locator('.city-change strong').innerText(), 'No. ' + id)
+  assert.ok(!fetched.some((r) => r.url().includes(key)))
+  await button(author, 'Close city map').click()
   await button(author, 'Invite a neighbor').click()
   await button(author, 'Address copied').waitFor()
   const link = await author.evaluate(() => navigator.clipboard.readText())
@@ -106,6 +136,11 @@ try {
   assert.equal(pixels.readInt32BE(16), 1200)
   assert.equal(pixels.readInt32BE(20), 630)
   const friend = await visitor(390)
+  await friend.clock.install()
+  const updates = []
+  friend.on('request', (r) => {
+    if (r.method() === 'GET' && r.url().includes('/api/city')) updates.push(r.url())
+  })
   await enter(friend, '/city/' + id)
   await button(friend, 'Build next door').waitFor()
   assert.equal(await button(friend, 'Edit your building').count(), 0)
@@ -119,6 +154,8 @@ try {
     b = spotAt(house)
   assert.equal(districtOf(id), districtOf(house))
   assert.equal(Math.abs(a.x - b.x) + Math.abs(a.y - b.y), 1)
+  const watching = await cityMap(friend, 2)
+  updates.length = 0
   const second = await visitor(320)
   await enter(second, '/city/' + id + designFragment({ ...firstPlan, type: 'shop' }))
   assert.equal(await button(second, 'Shop').getAttribute('aria-pressed'), 'true')
@@ -127,12 +164,34 @@ try {
   await publish(second)
   const third = address(second)
   assert.ok(third !== house && third !== id)
+  await friend.clock.fastForward(31000)
+  await watching.getByText('3 buildings', { exact: true }).waitFor()
+  assert.deepEqual(updates, [site + '/api/city?overview=1'])
+  await button(friend, 'Close city map').tap()
+  await friend.locator('dialog.city-map').waitFor({ state: 'detached' })
+  await friend.clock.runFor(100) // Flush the effect that resumes street updates.
+  const street = friend.waitForResponse((r) => r.url().includes('/api/city?district='))
+  await friend.clock.fastForward(33000)
+  await street
+  assert.equal(updates.filter((url) => url.includes('overview=')).length, 1)
+  const shared = await cityMap(second, 3)
+  await shared.getByText('No. ' + id, { exact: true }).tap()
+  await second.locator('aside').getByRole('button', { name: 'My building' }).waitFor()
+  assert.equal(address(second), id)
+  const away = await cityMap(second, 3)
+  await away.locator('.city-home').tap()
+  await button(second, 'Edit your building').waitFor()
+  assert.equal(address(second), third)
   await author.reload()
   await button(author, 'Edit your building').click()
   await button(author, 'Park').click()
   await button(author, 'Save changes').click()
   await button(author, 'Edit your building').waitFor()
   assert.equal(address(author), id)
+  const list = await cityMap(friend, 3)
+  assert.match(await list.locator('.city-change').first().textContent(), /Edited/)
+  assert.equal(await list.locator('.city-change strong').first().innerText(), 'No. ' + id)
+  await button(friend, 'Close city map').click()
   const read = await friend.request.get(site + '/api/city?district=' + districtOf(id))
   const state = await read.json()
   assert.equal(state.plots.find((x) => x.address === id).building.type, 'park')
@@ -140,12 +199,16 @@ try {
   await retire(friend)
   await retire(second)
   await retire(author)
+  const closed = await cityMap(author, 0)
+  assert.match(await closed.locator('.city-caption').textContent(), /61 open/)
+  await button(author, 'Close city map').click()
   const archived = await author.request.get(site + '/city/card/' + id + '.png')
   assert.equal(archived.status(), 404)
   assert.deepEqual(errors, [])
   console.log(
     '✓ A desktop author published, a phone neighbor remixed the same building next door, and a third visitor imported a private design.',
   )
+  console.log('✓ On-demand map, private drafts, refresh and cleanup, phone visits, and return home passed.')
   console.log('✓ Code validation, social card, editing, retirement and ownership passed.')
 } finally {
   await browser.close()
